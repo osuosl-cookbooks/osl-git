@@ -16,6 +16,13 @@ module OslGit
           raise
         end
       end
+
+      # The server resources use units and cookbooks that only exist on AlmaLinux.
+      def osl_git_require_el!(resource, cookbook)
+        raise "#{resource} is AlmaLinux only" unless platform_family?('rhel')
+        return if run_context.cookbook_collection.key?(cookbook)
+        raise "#{resource} needs the #{cookbook} cookbook: add depends '#{cookbook}' to the calling cookbook"
+      end
     end
   end
 end
