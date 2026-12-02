@@ -3,6 +3,10 @@ osl-git CHANGELOG
 This file is used to list changes made in each version of the
 osl-git cookbook.
 
+2.0.0 (2026-12-02)
+------------------
+- Move to git cookbook 13 and its git_client resource
+
 1.13.6 (2026-09-21)
 -------------------
 - chef 19 update
