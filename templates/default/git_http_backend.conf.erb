@@ -1,0 +1,23 @@
+# Managed by Chef; read-only smart HTTP through git-http-backend.
+# GIT_HTTP_EXPORT_ALL stays unset, so git-daemon-export-ok gates what is served.
+SetEnvIf Request_URI "^/" GIT_PROJECT_ROOT=<%= @root %>
+SetEnv GIT_CONFIG_COUNT 1
+SetEnv GIT_CONFIG_KEY_0 safe.directory
+SetEnv GIT_CONFIG_VALUE_0 *
+<% if @user_repos -%>
+
+SetEnvIf Request_URI "^/~([^/]+)/git/" GIT_PROJECT_ROOT=/home/$1/git
+ScriptAliasMatch "(?x)^/~[^/]+/git/(.*/(HEAD|info/refs|objects/(info/[^/]+|[0-9a-f]{2}/[0-9a-f]{38}|pack/pack-[0-9a-f]{40}\.(pack|idx))|git-upload-pack))$" /usr/libexec/git-core/git-http-backend/$1
+<% end -%>
+
+# Only the smart-HTTP paths are mapped, so everything else is served by the vhost.
+ScriptAliasMatch "(?x)^/(?:git/)?(.*/(HEAD|info/refs|objects/(info/[^/]+|[0-9a-f]{2}/[0-9a-f]{38}|pack/pack-[0-9a-f]{40}\.(pack|idx))|git-upload-pack))$" /usr/libexec/git-core/git-http-backend/$1
+
+<Directory "/usr/libexec/git-core">
+  Options +ExecCGI -MultiViews -Indexes
+  Require all granted
+</Directory>
+
+<If "%{QUERY_STRING} =~ /service=git-receive-pack/ || %{REQUEST_URI} =~ m#/git-receive-pack$#">
+  Require all denied
+</If>
