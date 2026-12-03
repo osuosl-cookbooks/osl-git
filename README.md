@@ -13,8 +13,8 @@ Requirements
 - [git](https://supermarket.chef.io/cookbooks/git)
 
 #### Platforms
-- AlmaLinux 8, 9
-- Debian 12
+- AlmaLinux 8, 9, 10
+- Debian 12, 13 and Ubuntu 24.04 (everything except `osl_git_daemon` and `osl_git_http_backend`)
 
 Attributes
 ----------
@@ -128,6 +128,66 @@ Whether or not to match stored credentials by the repo path in the remote's URL.
 credentials with a matching hostname and repo path will be applied. When disabled, only the
 credentials hostname must match the remote.
 [See git documentation on useHttpPath](https://git-scm.com/docs/gitcredentials#gitcredentials-useHttpPath)
+
+### osl_git_daemon
+Serves repositories over `git://` (port 9418) with the units the AlmaLinux `git-daemon` package ships,
+`git.socket` and `git@.service`. A drop-in on `git@.service` replaces the shipped `ExecStart` (which has
+`--export-all`) and a drop-in on `git.socket` sets the connection limits. `git-daemon-export-ok` still decides
+which repositories are served, unless `export_all` is set. Opens 9418 with `osl_firewall_port`.
+
+AlmaLinux only: it raises on Debian and Ubuntu. The calling cookbook must `depends 'osl-firewall'`.
+
+```ruby
+osl_git_daemon 'default' do
+  root                       String  # default: '/var/lib/git', --base-path
+  base_path_relaxed          true    # default: true, --base-path-relaxed (git://host/name finds name.git)
+  user_path                  true    # default: true, --user-path; a String gives --user-path=<String>
+  export_all                 false   # default: false, --export-all
+  syslog                     true    # default: true, --syslog
+  verbose                    true    # default: true, --verbose
+  timeout                    3600    # default: 3600, --timeout
+  init_timeout               10      # default: 10, --init-timeout
+  max_connections_per_source 3       # default: 3, MaxConnectionsPerSource= on git.socket
+  max_connections            50      # default: 50, MaxConnections= on git.socket
+end
+```
+
+With `user_path` on, `git://host/~user/git/repo.git` serves `/home/<user>/git/repo.git`. The resource turns on the
+`git_system_enable_homedirs` SELinux boolean and labels `/home/*/git` `git_sys_content_t`, the type httpd and the daemon can both map; home directories must be
+traversable by `nobody` (mode 0711 or more). Repositories may be owned by any user: the daemon sets git's
+`safe.directory` to `*` for its own process only. A non-default `root` needs its SELinux label set by the caller.
+
+The `git-daemon` package owns `/var/lib/git` (root:root, 0755). A caller that wants another owner or mode declares
+that directory after `osl_git_daemon`, or the package install resets it. Changing the limits restarts `git.socket`.
+
+### osl_git_http_backend
+Writes an Apache snippet for read-only smart HTTP through `/usr/libexec/git-core/git-http-backend`, loads
+`mod_cgid`, and labels the repository root `git_sys_content_t`. The name is the vhost it belongs to; the resource
+does not create the vhost. Only the smart-HTTP paths (`HEAD`, `info/refs`, `objects/...`, `git-upload-pack`) are
+mapped, so `/.well-known/acme-challenge/` and static files are still served by the vhost. `receive-pack` is refused
+with a 403, and `GIT_HTTP_EXPORT_ALL` is not set, so `git-daemon-export-ok` decides what is served. A leading `/git/`
+in the URL is accepted. There is no web UI.
+
+AlmaLinux only: it raises on Debian and Ubuntu. The calling cookbook must `depends 'osl-apache'` and
+`include_recipe 'osl-apache'` first. Include the snippet inside the vhost with `directive_http` and
+`directive_https`; `directive` renders outside `<VirtualHost>` and would put the CGI on every vhost.
+
+```ruby
+osl_git_http_backend 'git.example.org' do
+  root       String  # default: '/var/lib/git', GIT_PROJECT_ROOT
+  user_repos false   # default: false, also serve /~user/git/ from /home/<user>/git
+  path       String  # default: /etc/httpd/sites-available/<name>_git_http_backend.conf
+end
+
+apache_app 'git.example.org' do
+  directive_http ['Include /etc/httpd/sites-available/git.example.org_git_http_backend.conf']
+  directive_https ['Include /etc/httpd/sites-available/git.example.org_git_http_backend.conf']
+end
+```
+
+`user_repos` turns on the `httpd_enable_homedirs` and `httpd_read_user_content` SELinux booleans and labels
+`/home/*/git` `git_sys_content_t` (httpd can't map `git_user_content_t` files, so git fails to read objects); the same
+home-directory rules as `osl_git_daemon` apply.
 
 Databag
 -------
